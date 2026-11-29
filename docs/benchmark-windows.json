@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-29T19:21:17.743Z",
+  "node": "v24.16.0",
+  "os": "win32 10.0.26200",
+  "cpu": "Intel(R) Core(TM) Ultra 5 135U",
+  "logicalCpus": 14,
+  "concurrency": 16,
+  "warmupMs": 1500,
+  "sampleMs": 4000,
+  "runs": [
+    {
+      "mode": "baseline",
+      "successes": 15713,
+      "failures": 0,
+      "reqPerSecond": 3925.753122870027,
+      "p95Ms": 7.0041999999994005,
+      "cpuMsPerThousand": 261.56685546999296
+    },
+    {
+      "mode": "cached",
+      "successes": 12386,
+      "failures": 0,
+      "reqPerSecond": 3089.620496521421,
+      "p95Ms": 7.329999999999927,
+      "cpuMsPerThousand": 234.70046827062814
+    },
+    {
+      "mode": "cached",
+      "successes": 12190,
+      "failures": 0,
+      "reqPerSecond": 3045.9545588057267,
+      "p95Ms": 7.420300000001589,
+      "cpuMsPerThousand": 247.33388022969652
+    },
+    {
+      "mode": "baseline",
+      "successes": 11267,
+      "failures": 0,
+      "reqPerSecond": 2813.3925676445874,
+      "p95Ms": 8.119699999999284,
+      "cpuMsPerThousand": 352.17892961746696
+    },
+    {
+      "mode": "baseline",
+      "successes": 11128,
+      "failures": 0,
+      "reqPerSecond": 2778.4073109663736,
+      "p95Ms": 8.506299999997282,
+      "cpuMsPerThousand": 359.5434938892883
+    },
+    {
+      "mode": "cached",
+      "successes": 11471,
+      "failures": 0,
+      "reqPerSecond": 2866.2332610141016,
+      "p95Ms": 8.253199999999197,
+      "cpuMsPerThousand": 267.0211838549385
+    }
+  ]
+}

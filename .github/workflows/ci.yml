@@ -1,0 +1,111 @@
+name: RelayOps CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - name: Tests HTTP
+        run: npm test
+      - name: Build de l’image et démarrage Compose
+        env:
+          APP_VERSION: ${{ github.sha }}
+        run: docker compose up --build --wait --wait-timeout 90
+      - name: Valider Prometheus et sa cible
+        run: |
+          docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+          for attempt in {1..10}; do
+            if curl --fail --silent --show-error 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22relayops%22%7D%3D%3D1' | jq -e '.data.result | length == 1'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Vérifier le tableau de bord provisionné
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 2 \
+            http://127.0.0.1:3000/api/dashboards/uid/relayops | jq -e '.dashboard.uid == "relayops"'
+      - name: Appliquer les seuils k6
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          docker compose run --rm k6 2>&1 | tee reports/k6.txt
+      - name: Publier le rapport de charge
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: k6
+          path: reports/k6.txt
+          if-no-files-found: ignore
+      - name: Arrêter Compose
+        if: always()
+        run: docker compose down --volumes
+      - uses: helm/kind-action@v1.13.0
+        with:
+          cluster_name: relayops
+          version: v0.33.0
+          kubectl_version: v1.36.0
+      - name: Vérifier déploiement, mise à jour et rollback
+        run: |
+          docker tag relayops-api:latest relayops:local
+          docker build --build-arg APP_VERSION=demo-v1 -t relayops:demo-v1 .
+          docker build --build-arg APP_VERSION=demo-v2 -t relayops:demo-v2 .
+          kind load docker-image relayops:local relayops:demo-v1 relayops:demo-v2 --name relayops
+          kubectl --context kind-relayops apply -k k8s
+          kubectl --context kind-relayops -n relayops set image deployment/api api=relayops:demo-v1
+          bash scripts/rollout-demo.sh
+      - name: Conserver l’image vérifiée pour la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save relayops-api:latest | gzip > relayops-image.tar.gz
+      - name: Transférer l’image vérifiée au job de publication
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-image
+          path: relayops-image.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-image
+      - name: Publier dans GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker load -i relayops-image.tar.gz
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag relayops-api:latest "$image:$GITHUB_REF_NAME"
+          docker tag relayops-api:latest "$image:sha-$GITHUB_SHA"
+          docker push "$image:$GITHUB_REF_NAME"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker image inspect "$image:$GITHUB_REF_NAME" --format '{{json .RepoDigests}}'
